@@ -1,135 +1,167 @@
-import asyncio
 import json
 import os
-import sqlite3
-import textwrap
-import edge_tts
-from gtts import gTTS
-import pandas as pd
-from PIL import Image, ImageDraw, ImageFont
-from moviepy.editor import AudioFileClip, ImageClip, concatenate_videoclips
+import re
+import numpy as np
+import soundfile as sf
+from kokoro import KPipeline
+from playwright.sync_api import sync_playwright
+from moviepy.editor import VideoFileClip, AudioFileClip, concatenate_videoclips
 
-WIDTH, HEIGHT = 1280, 720
-BG_COLOR = (15, 23, 42)
-CARD_COLOR = (30, 41, 59)
-ACCENT_COLOR = (56, 189, 248)
-TEXT_COLOR = (248, 250, 252)
-MUTED_COLOR = (148, 163, 184)
+def generate_neural_audio(pipeline, text, voice, out_wav):
+    generator = pipeline(text, voice=voice, speed=1.02)
+    chunks = [audio for _, _, audio in generator]
+    full_audio = np.concatenate(chunks)
+    sf.write(out_wav, full_audio, 24000)
 
-def setup_database():
-    conn = sqlite3.connect(":memory:")
-    data = [
-        ("Ananya", "Engineering", 120000),
-        ("Priya", "Engineering", 95000),
-        ("Rahul", "Engineering", 95000),
-        ("Vikram", "Engineering", 80000),
-        ("Meera", "Sales", 110000),
-        ("Arjun", "Sales", 90000),
-        ("Sneha", "Sales", 75000),
-    ]
-    df = pd.DataFrame(data, columns=["emp_name", "department", "salary"])
-    df.to_sql("employees", conn, index=False, if_exists="replace")
-    return conn
+def build_scene_html(scene, ep_num, topic, width, height):
+    is_short = height > width
+    vtype = scene["visual_type"]
+    kicker = scene.get("kicker", "")
+    headline = scene.get("headline", "")
+    words = scene["narration"].split()
+    captions_json = json.dumps(words)
 
-def get_font(size, bold=False):
-    candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "arialbd.ttf" if bold else "arial.ttf",
-    ]
-    for path in candidates:
-        if os.path.exists(path):
-            return ImageFont.truetype(path, size)
-    return ImageFont.load_default()
+    # Dynamic visual stage per scene type
+    if vtype == "hook":
+        stage_html = """
+        <div class="card fail-card pop-in">
+          <div class="code-line">SELECT salary FROM employees ORDER BY salary DESC LIMIT 1 OFFSET 1;</div>
+          <div class="stamp red-stamp">REJECTED ON TIES</div>
+        </div>"""
+    elif vtype == "metaphor":
+        stage_html = """
+        <div class="podium-wrap">
+          <div class="podium p1 pop-in"><span>🥇 1st (Tie)</span><strong>A: 100</strong></div>
+          <div class="podium p1 pop-in" style="animation-delay:0.4s"><span>🥇 1st (Tie)</span><strong>B: 100</strong></div>
+          <div class="podium p2 glow-gold" style="animation-delay:0.9s"><span>🥈 2nd = ?</span><strong>C: 90</strong></div>
+        </div>"""
+    elif vtype == "row_trace":
+        stage_html = """
+        <div class="compare-grid">
+          <div class="algo-box fail-border">
+            <div class="algo-title">ROW_NUMBER()</div>
+            <div class="row-item">A: 100 → <b>1</b></div>
+            <div class="row-item highlight-red">B: 100 → <b>2 (WRONG!)</b></div>
+            <div class="row-item">C: 90 → <b>3</b></div>
+            <div class="badge-fail">FAIL ❌</div>
+          </div>
+          <div class="algo-box fail-border">
+            <div class="algo-title">RANK()</div>
+            <div class="row-item">A: 100 → <b>1</b></div>
+            <div class="row-item">B: 100 → <b>1</b></div>
+            <div class="row-item highlight-red">C: 90 → <b>3 (SKIPPED 2!)</b></div>
+            <div class="badge-fail">0 ROWS ❌</div>
+          </div>
+          <div class="algo-box win-border">
+            <div class="algo-title">DENSE_RANK()</div>
+            <div class="row-item">A: 100 → <b>1</b></div>
+            <div class="row-item">B: 100 → <b>1</b></div>
+            <div class="row-item highlight-green">C: 90 → <b>2 (EXACT!)</b></div>
+            <div class="badge-win">WINNER ✓</div>
+          </div>
+        </div>"""
+    elif vtype == "ai_audit":
+        stage_html = """
+        <div class="era-grid">
+          <div class="era-card"><h3>THEN (14 Yrs)</h3><p>Manual SQL &amp; Deep Logic</p></div>
+          <div class="era-card accent-card"><h3>NOW (AI Audit)</h3><p>Catch AI Tie &amp; Partition Bugs</p></div>
+          <div class="era-card"><h3>FUTURE (Agents)</h3><p>Govern Automated Pipelines</p></div>
+        </div>"""
+    elif vtype == "terminal":
+        code_escaped = scene.get("code", "").replace("<", "&lt;").replace(">", "&gt;")
+        stage_html = f"""
+        <div class="terminal-window">
+          <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">winning_query.sql</span></div>
+          <pre id="code-target" class="term-code">{code_escaped}</pre>
+          <div class="badge-win">OUTPUT: 90 ✓ (ZERO GAPS)</div>
+        </div>"""
+    else:
+        stage_html = """
+        <div class="cheat-box">
+          <div class="cheat-row fail-border"><span>ROW_NUMBER</span><span>1, 2, 3, 4</span><span>❌ Ignores Ties</span></div>
+          <div class="cheat-row fail-border"><span>RANK</span><span>1, 1, 3, 4</span><span>❌ Skips Ranks</span></div>
+          <div class="cheat-row win-border"><span>DENSE_RANK</span><span>1, 1, 2, 3</span><span>✅ Ties + Zero Gaps</span></div>
+        </div>"""
 
-def render_slide(scene, conn, out_png, ep_num, topic):
-    img = Image.new("RGB", (WIDTH, HEIGHT), BG_COLOR)
-    draw = ImageDraw.Draw(img)
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }}
+  body {{
+    width: {width}px; height: {height}px; background: radial-gradient(circle at top, #0f172a, #020617);
+    color: #f8fafc; display: flex; flex-direction: column; justify-content: space-between;
+    padding: { '48px 36px' if is_short else '44px 72px' }; overflow: hidden;
+  }}
+  .top-bar {{ display: flex; justify-content: space-between; align-items: center; }}
+  .pill {{ background: rgba(56,189,248,0.15); border: 1px solid #38bdf8; color: #38bdf8; padding: 8px 18px; border-radius: 999px; font-weight: 800; font-size: { '22px' if is_short else '20px' }; letter-spacing: 1px; }}
+  .brand {{ color: #94a3b8; font-weight: 700; font-size: 20px; }}
+  .headline {{ font-size: { '52px' if is_short else '48px' }; font-weight: 900; margin-top: 14px; background: linear-gradient(90deg, #ffffff, #38bdf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }}
+  .stage {{ flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; }}
+  .card, .terminal-window, .cheat-box {{ background: #1e293b; border: 2px solid #334155; border-radius: 20px; padding: 32px; width: 100%; box-shadow: 0 25px 50px rgba(0,0,0,0.6); position: relative; }}
+  .code-line {{ font-family: monospace; font-size: { '28px' if is_short else '30px' }; color: #fca5a5; }}
+  .stamp {{ display: inline-block; margin-top: 24px; padding: 10px 24px; font-weight: 900; font-size: 28px; border-radius: 10px; transform: rotate(-3deg); }}
+  .red-stamp {{ border: 4px solid #ef4444; color: #ef4444; background: rgba(239,68,68,0.15); }}
+  .podium-wrap {{ display: flex; gap: 24px; align-items: flex-end; justify-content: center; width: 100%; }}
+  .podium {{ background: #1e293b; border: 2px solid #38bdf8; border-radius: 18px; padding: 28px; text-align: center; flex: 1; }}
+  .p1 {{ height: 260px; }} .p2 {{ height: 210px; border-color: #facc15; }}
+  .podium span {{ display: block; font-size: 22px; color: #94a3b8; margin-bottom: 12px; }}
+  .podium strong {{ font-size: 38px; color: #fff; }}
+  .glow-gold {{ box-shadow: 0 0 35px rgba(250,204,21,0.45); }}
+  .compare-grid, .era-grid {{ display: flex; flex-direction: { 'column' if is_short else 'row' }; gap: 20px; width: 100%; }}
+  .algo-box, .era-card {{ flex: 1; background: #1e293b; border-radius: 18px; padding: 22px; border: 2px solid #334155; }}
+  .fail-border {{ border-color: #ef4444; }} .win-border {{ border-color: #22c55e; box-shadow: 0 0 30px rgba(34,197,94,0.25); }}
+  .accent-card {{ border-color: #38bdf8; background: #0f2942; }}
+  .algo-title {{ font-weight: 900; font-size: 24px; color: #38bdf8; margin-bottom: 12px; }}
+  .row-item {{ font-family: monospace; font-size: 22px; padding: 8px 12px; margin: 6px 0; background: #0f172a; border-radius: 8px; }}
+  .highlight-red {{ background: rgba(239,68,68,0.25); color: #fca5a5; }}
+  .highlight-green {{ background: rgba(34,197,94,0.25); color: #86efac; }}
+  .badge-fail {{ margin-top: 12px; color: #ef4444; font-weight: 900; font-size: 22px; }}
+  .badge-win {{ margin-top: 12px; color: #22c55e; font-weight: 900; font-size: 24px; }}
+  .term-bar {{ display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }}
+  .dot {{ width: 14px; height: 14px; border-radius: 50%; display: inline-block; }}
+  .r {{ background: #ef4444; }} .y {{ background: #facc15; }} .g {{ background: #22c55e; }}
+  .term-title {{ color: #94a3b8; font-family: monospace; font-size: 18px; margin-left: 8px; }}
+  .term-code {{ font-family: monospace; font-size: { '24px' if is_short else '26px' }; color: #a7f3d0; line-height: 1.45; }}
+  .cheat-box {{ display: flex; flex-direction: column; gap: 18px; }}
+  .cheat-row {{ display: flex; justify-content: space-between; align-items: center; padding: 20px 26px; border-radius: 14px; background: #0f172a; border: 2px solid #334155; font-size: { '24px' if is_short else '28px' }; font-weight: 800; }}
+  .caption-bar {{ background: rgba(15,23,42,0.92); border: 1px solid #334155; border-radius: 16px; padding: 18px 28px; text-align: center; font-size: { '30px' if is_short else '28px' }; font-weight: 800; color: #facc15; min-height: 84px; display: flex; align-items: center; justify-content: center; }}
+  @keyframes popIn {{ 0% {{ transform: scale(0.85); opacity: 0; }} 100% {{ transform: scale(1); opacity: 1; }} }}
+  .pop-in {{ animation: popIn 0.5s ease-out forwards; }}
+</style>
+</head>
+<body>
+  <div>
+    <div class="top-bar"><span class="pill">{kicker}</span><span class="brand">@Querylore2615 • EP #{ep_num}</span></div>
+    <div class="headline">{headline}</div>
+  </div>
+  <div class="stage">{stage_html}</div>
+  <div class="caption-bar" id="caption"></div>
+  <script>
+    const words = {captions_json};
+    const capEl = document.getElementById('caption');
+    let idx = 0;
+    function showChunk() {{
+      const chunk = words.slice(idx, idx + 7).join(' ');
+      if (chunk) capEl.textContent = chunk;
+      idx += 7;
+      if (idx >= words.length) idx = 0;
+    }}
+    showChunk();
+    setInterval(showChunk, 2300);
+  </script>
+</body>
+</html>"""
 
-    font_tag = get_font(20, bold=True)
-    font_title = get_font(36, bold=True)
-    font_body = get_font(26, bold=False)
-    font_code = get_font(20, bold=False)
-
-    draw.rectangle([50, 40, 1230, 680], fill=CARD_COLOR, outline=ACCENT_COLOR, width=2)
-    draw.text((85, 65), f"QUERYLORE EPISODE #{ep_num}  |  {topic.upper()}", fill=ACCENT_COLOR, font=font_tag)
-    draw.text((85, 105), scene["title"], fill=TEXT_COLOR, font=font_title)
-    draw.line([(85, 160), (1195, 160)], fill=MUTED_COLOR, width=2)
-
-    y_cursor = 185
-    if scene["visual_type"] == "text_card":
-        for line in scene["body"].split("\n"):
-            wrapped = textwrap.fill(line, width=68)
-            draw.text((85, y_cursor), wrapped, fill=TEXT_COLOR, font=font_body)
-            y_cursor += 65 * (wrapped.count("\n") + 1)
-
-    elif scene["visual_type"] == "run_sql":
-        query = scene["sql_query"]
-        draw.text((85, y_cursor), "SQL QUERY EXECUTED:", fill=ACCENT_COLOR, font=font_tag)
-        y_cursor += 30
-        for q_line in query.split("\n"):
-            draw.text((100, y_cursor), q_line, fill=(167, 243, 208), font=font_code)
-            y_cursor += 28
-
-        y_cursor += 20
-        draw.text((85, y_cursor), "LIVE OUTPUT:", fill=ACCENT_COLOR, font=font_tag)
-        y_cursor += 30
-        result_df = pd.read_sql_query(query, conn)
-        table_str = result_df.to_string(index=False)
-        for t_line in table_str.split("\n"):
-            draw.text((100, y_cursor), t_line, fill=TEXT_COLOR, font=font_code)
-            y_cursor += 26
-
-    img.save(out_png)
-
-async def generate_audio(text, voice, out_mp3):
-    try:
-        communicate = edge_tts.Communicate(text, voice, rate="-4%")
-        await asyncio.wait_for(communicate.save(out_mp3), timeout=15)
-        print("Voice generated via Edge-TTS.", flush=True)
-        return
-    except Exception as e:
-        print(f"Edge-TTS blocked/timed out ({e}), switching to gTTS fallback...", flush=True)
-
-    tts = gTTS(text=text, lang="en", tld="co.in")
-    tts.save(out_mp3)
-    print("Voice generated via gTTS fallback.", flush=True)
-
-async def main():
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    build_dir = os.path.join(base_dir, "build")
-    os.makedirs(build_dir, exist_ok=True)
-
-    with open(os.path.join(base_dir, "episode_plan.json"), "r", encoding="utf-8") as f:
-        plan = json.load(f)
-
-    conn = setup_database()
+def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short=False):
     clips = []
+    scenes = [s for s in plan["scenes"] if not filter_short or s.get("short_include", True)]
 
-    for scene in plan["scenes"]:
-        sid = scene["id"]
-        print(f"Building scene: {sid}...", flush=True)
-        png_path = os.path.join(build_dir, f"{sid}.png")
-        mp3_path = os.path.join(build_dir, f"{sid}.mp3")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context(viewport={"width": width, "height": height}, record_video_dir=build_dir, record_video_size={"width": width, "height": height})
 
-        render_slide(scene, conn, png_path, plan["episode_number"], plan["topic"])
-        await generate_audio(scene["narration"], plan["voice"], mp3_path)
-
-        audio_clip = AudioFileClip(mp3_path)
-        img_clip = ImageClip(png_path).set_duration(audio_clip.duration + 0.5).set_audio(audio_clip)
-        clips.append(img_clip)
-
-    print("Rendering final MP4...", flush=True)
-    final_video = concatenate_videoclips(clips, method="compose")
-    output_mp4 = os.path.join(build_dir, f"Episode_{plan['episode_number']}_Draft.mp4")
-    final_video.write_videofile(
-        output_mp4,
-        fps=15,
-        codec="libx264",
-        audio_codec="aac",
-        preset="ultrafast",
-        threads=4
-    )
-    print(f"Video successfully generated at: {output_mp4}", flush=True)
-
-if __name__ == "__main__":
-    asyncio.run(main())
+        for scene in scenes:
+            sid = f"{scene['id']}_{suffix}"
+            wav_path = os.path.join(build_dir, f"{sid}.wav")
