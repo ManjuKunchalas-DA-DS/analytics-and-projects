@@ -194,10 +194,17 @@ def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short
             page.goto(f"file://{html_path}")
             page.wait_for_timeout(int(duration * 1000))
             raw_vid_path = page.video.path()
-            page.close()
+page.close()
 
-            vid_clip = VideoFileClip(raw_vid_path).subclip(0, duration).set_audio(audio_clip)
-            clips.append(vid_clip)
+clean_vid_path = os.path.join(build_dir, f"{sid}_clean.mp4")
+subprocess.run(
+    ["ffmpeg", "-y", "-i", raw_vid_path, "-t", str(duration), "-c:v", "libx264", "-pix_fmt", "yuv420p", clean_vid_path],
+    check=True,
+)
+
+vid_clip = VideoFileClip(clean_vid_path).set_audio(audio_clip)
+clips.append(vid_clip)
+
 
         context.close()
         browser.close()
