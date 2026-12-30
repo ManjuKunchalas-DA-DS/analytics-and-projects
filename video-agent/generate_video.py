@@ -153,47 +153,62 @@ def build_scene_html(scene, ep_num, topic, width, height):
     ]
 return "\n".join(html_lines)
 def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short=False):
-clips = []
-scenes = [s for s in plan["scenes"] if not filter_short or s.get("short_include", True)]
-with sync_playwright() as p:
-browser = p.chromium.launch()
-context = browser.new_context(
-viewport={"width": width, "height": height},
-record_video_dir=build_dir,
-record_video_size={"width": width, "height": height},
-)
-for scene in scenes:
-sid = f"{scene['id']}_{suffix}"
-wav_path = os.path.join(build_dir, f"{sid}.wav")
-html_path = os.path.join(build_dir, f"{sid}.html")
-generate_neural_audio(pipeline, scene["narration"], plan["voice"], wav_path)
-audio_clip = AudioFileClip(wav_path)
-duration = audio_clip.duration + 0.4
-html_content = build_scene_html(scene, plan["episode_number"], plan["topic"], width, height)
-with open(html_path, "w", encoding="utf-8") as f:
-f.write(html_content)
-page = context.new_page()
-page.goto(f"file://{html_path}")
-page.wait_for_timeout(int(duration * 1000))
-raw_vid_path = page.video.path()
-page.close()
-vid_clip = VideoFileClip(raw_vid_path).subclip(0, duration).set_audio(audio_clip)
-clips.append(vid_clip)
-context.close()
-browser.close()
-final_video = concatenate_videoclips(clips, method="compose")
-out_mp4 = os.path.join(build_dir, f"Episode_{plan['episode_number']}_{suffix}.mp4")
-final_video.write_videofile(out_mp4, fps=24, codec="libx264", audio_codec="aac", preset="fast", threads=4)
-print(f"Rendered {out_mp4}", flush=True)
+    clips = []
+    scenes = [s for s in plan["scenes"] if not filter_short or s.get("short_include", True)]
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context(
+            viewport={"width": width, "height": height},
+            record_video_dir=build_dir,
+            record_video_size={"width": width, "height": height},
+        )
+
+        for scene in scenes:
+            sid = f"{scene['id']}_{suffix}"
+            wav_path = os.path.join(build_dir, f"{sid}.wav")
+            html_path = os.path.join(build_dir, f"{sid}.html")
+
+            generate_neural_audio(pipeline, scene["narration"], plan["voice"], wav_path)
+            audio_clip = AudioFileClip(wav_path)
+            duration = audio_clip.duration + 0.4
+
+            html_content = build_scene_html(scene, plan["episode_number"], plan["topic"], width, height)
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write(html_content)
+
+            page = context.new_page()
+            page.goto(f"file://{html_path}")
+            page.wait_for_timeout(int(duration * 1000))
+            raw_vid_path = page.video.path()
+            page.close()
+
+            vid_clip = VideoFileClip(raw_vid_path).subclip(0, duration).set_audio(audio_clip)
+            clips.append(vid_clip)
+
+        context.close()
+        browser.close()
+
+    final_video = concatenate_videoclips(clips, method="compose")
+    out_mp4 = os.path.join(build_dir, f"Episode_{plan['episode_number']}_{suffix}.mp4")
+    final_video.write_videofile(out_mp4, fps=24, codec="libx264", audio_codec="aac", preset="fast", threads=4)
+    print(f"Rendered {out_mp4}", flush=True)
+
+
 def main():
-base_dir = os.path.dirname(os.path.abspath(file))
-build_dir = os.path.join(base_dir, "build")
-os.makedirs(build_dir, exist_ok=True)
-with open(os.path.join(base_dir, "episode_plan.json"), "r", encoding="utf-8") as f:
-plan = json.load(f)
-print("Loading Kokoro-82M Neural English Voice...", flush=True)
-pipeline = KPipeline(lang_code="a")
-render_format(plan, pipeline, build_dir, 1280, 720, "Full_16x9", filter_short=False)
-render_format(plan, pipeline, build_dir, 720, 1280, "Short_9x16", filter_short=True)
-if name == "main":
-main()
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    build_dir = os.path.join(base_dir, "build")
+    os.makedirs(build_dir, exist_ok=True)
+
+    with open(os.path.join(base_dir, "episode_plan.json"), "r", encoding="utf-8") as f:
+        plan = json.load(f)
+
+    print("Loading Kokoro-82M Neural English Voice...", flush=True)
+    pipeline = KPipeline(lang_code="a")
+
+    render_format(plan, pipeline, build_dir, 1280, 720, "Full_16x9", filter_short=False)
+    render_format(plan, pipeline, build_dir, 720, 1280, "Short_9x16", filter_short=True)
+
+
+if __name__ == "__main__":
+    main()
