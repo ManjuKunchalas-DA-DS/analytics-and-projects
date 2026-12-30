@@ -197,13 +197,3 @@ render_format(plan, pipeline, build_dir, 1280, 720, "Full_16x9", filter_short=Fa
 render_format(plan, pipeline, build_dir, 720, 1280, "Short_9x16", filter_short=True)
 if name == "main":
 main()
-### Quick Verification Checklist Before Committing
-1. Make sure all 5 files (`requirements.txt`, `critic_and_research.py`, `episode_plan.json`, `generate_video.py`, and `.github/workflows/build_video.yml`) are saved in your repo.
-2. Commit `generate_video.py`—this will automatically trigger **Build Querylore Neuro-Retention Video Studio** under your **Actions** tab and generate both **`Episode_3_Full_16x9.mp4`** and **`Episode_3_Short_9x16.mp4`**.
-
-<FollowUp>
-Once you commit this unbroken **`generate_video.py`** and watch the two generated MP4s from **Artifacts**, let me know:
-
-* Did both **`Episode_3_Full_16x9.mp4`** and **`Episode_3_Short_9x16.mp4`** render smoothly with the Kokoro English voice and animated cards?
-* What **visual effects, sound cues, or Episode 4 topic** do you want our Self-Critic Agent to build next?
-</FollowUp>
