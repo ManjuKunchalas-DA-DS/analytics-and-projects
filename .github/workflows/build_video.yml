@@ -1,1 +1,35 @@
+name: Build Querylore AI Video Draft
 
+on:
+  push:
+    paths:
+      - 'video-agent/**'
+      - '.github/workflows/build_video.yml'
+  workflow_dispatch:
+
+jobs:
+  render-video:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu
+
+      - name: Install Python packages
+        run: pip install -r video-agent/requirements.txt
+
+      - name: Generate AI Video Draft
+        run: python video-agent/generate_video.py
+
+      - name: Upload Video Draft for Human Review
+        uses: actions/upload-artifact@v4
+        with:
+          name: Episode-Draft-For-Review
+          path: video-agent/build/*.mp4
