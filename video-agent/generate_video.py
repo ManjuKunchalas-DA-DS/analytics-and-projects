@@ -1,29 +1,27 @@
 import json
 import os
 import subprocess
-import urllib.request
 from playwright.sync_api import sync_playwright
 from moviepy.editor import VideoFileClip, AudioFileClip, concatenate_videoclips
 
-VOICE_MODEL = "en_US-lessac-medium.onnx"
-VOICE_JSON = "en_US-lessac-medium.onnx.json"
-BASE_URL = "https://huggingface.co"
+VOICE_NAME = "en_US-lessac-medium"
 
 def ensure_piper_voice(build_dir):
-    onnx_path = os.path.join(build_dir, VOICE_MODEL)
-    json_path = os.path.join(build_dir, VOICE_JSON)
-    if not os.path.exists(onnx_path):
-        urllib.request.urlretrieve(BASE_URL + VOICE_MODEL, onnx_path)
-    if not os.path.exists(json_path):
-        urllib.request.urlretrieve(BASE_URL + VOICE_JSON, json_path)
-    return onnx_path
+    return build_dir
 
-def generate_neural_audio(model_path, text, out_wav):
+def generate_neural_audio(voice_dir, text, out_wav):
     subprocess.run(
-        ["piper", "--model", model_path, "--output_file", out_wav],
+        [
+            "piper",
+            "--model", VOICE_NAME,
+            "--data-dir", voice_dir,
+            "--download-dir", voice_dir,
+            "--output_file", out_wav,
+        ],
         input=text.encode("utf-8"),
-        check=True
+        check=True,
     )
+
 
 
 
