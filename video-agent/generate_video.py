@@ -1,17 +1,30 @@
 import json
 import os
-import numpy as np
-import soundfile as sf
-from kokoro import KPipeline
+import subprocess
+import urllib.request
 from playwright.sync_api import sync_playwright
 from moviepy.editor import VideoFileClip, AudioFileClip, concatenate_videoclips
 
+VOICE_MODEL = "en_US-lessac-medium.onnx"
+VOICE_JSON = "en_US-lessac-medium.onnx.json"
+BASE_URL = "https://huggingface.co"
 
-def generate_neural_audio(pipeline, text, voice, out_wav):
-    generator = pipeline(text, voice=voice, speed=1.02)
-    chunks = [audio for _, _, audio in generator]
-    full_audio = np.concatenate(chunks)
-    sf.write(out_wav, full_audio, 24000)
+def ensure_piper_voice(build_dir):
+    onnx_path = os.path.join(build_dir, VOICE_MODEL)
+    json_path = os.path.join(build_dir, VOICE_JSON)
+    if not os.path.exists(onnx_path):
+        urllib.request.urlretrieve(BASE_URL + VOICE_MODEL, onnx_path)
+    if not os.path.exists(json_path):
+        urllib.request.urlretrieve(BASE_URL + VOICE_JSON, json_path)
+    return onnx_path
+
+def generate_neural_audio(model_path, text, out_wav):
+    subprocess.run(
+        ["piper", "--model", model_path, "--output_file", out_wav],
+        input=text.encode("utf-8"),
+        check=True
+    )
+
 
 
 def build_scene_html(scene, ep_num, topic, width, height):
@@ -169,7 +182,8 @@ def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short
             wav_path = os.path.join(build_dir, f"{sid}.wav")
             html_path = os.path.join(build_dir, f"{sid}.html")
 
-            generate_neural_audio(pipeline, scene["narration"], plan["voice"], wav_path)
+            generate_neural_audio(pipeline, scene["narration"], wav_path)
+
             audio_clip = AudioFileClip(wav_path)
             duration = audio_clip.duration + 0.4
 
@@ -203,8 +217,9 @@ def main():
     with open(os.path.join(base_dir, "episode_plan.json"), "r", encoding="utf-8") as f:
         plan = json.load(f)
 
-    print("Loading Kokoro-82M Neural English Voice...", flush=True)
-    pipeline = KPipeline(lang_code="a")
+    print("Loading Piper Neural English Voice...", flush=True)
+    pipeline = ensure_piper_voice(build_dir)
+
 
     render_format(plan, pipeline, build_dir, 1280, 720, "Full_16x9", filter_short=False)
     render_format(plan, pipeline, build_dir, 720, 1280, "Short_9x16", filter_short=True)
