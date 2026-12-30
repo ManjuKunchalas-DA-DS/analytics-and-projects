@@ -1,1 +1,49 @@
-
+{
+  "episode_number": 3,
+  "topic": "SQL Window Functions: RANK vs DENSE_RANK vs ROW_NUMBER",
+  "voice": "en-IN-NeerjaNeural",
+  "scenes": [
+    {
+      "id": "01_hook",
+      "title": "THE PAYROLL MISTAKE THAT COST A BONUS",
+      "narration": "Imagine two top sales performers tie for second place, and your SQL query accidentally skips one of them. Today, using real data, we master SQL Window Functions across three eras: Then, Now, and the AI Future.",
+      "visual_type": "text_card",
+      "body": "• Problem: Finding the 2nd highest salary per department\n• Trap: Standard GROUP BY collapses individual employee rows\n• Solution: SQL Window Functions (OVER + PARTITION BY)"
+    },
+    {
+      "id": "02_dataset",
+      "title": "LIVE SYNTHETIC HR DATASET",
+      "narration": "Here is our live employee salary table across Engineering and Sales. Notice that Priya and Rahul both earn ninety-five thousand in Engineering. Watch how different window functions handle this exact tie.",
+      "visual_type": "run_sql",
+      "sql_query": "SELECT emp_name, department, salary FROM employees ORDER BY department, salary DESC;"
+    },
+    {
+      "id": "03_then",
+      "title": "THEN: MANUAL SQL & THE TIE TRAP",
+      "narration": "For the past fourteen years, analysts wrote window functions manually. ROW_NUMBER assigns arbitrary numbers to ties. RANK leaves a gap after a tie. DENSE_RANK keeps consecutive ranks with zero gaps.",
+      "visual_type": "run_sql",
+      "sql_query": "SELECT emp_name, department, salary,\n  ROW_NUMBER() OVER(PARTITION BY department ORDER BY salary DESC) AS rn,\n  RANK() OVER(PARTITION BY department ORDER BY salary DESC) AS rnk,\n  DENSE_RANK() OVER(PARTITION BY department ORDER BY salary DESC) AS dense_rnk\nFROM employees;"
+    },
+    {
+      "id": "04_now_audit",
+      "title": "NOW: AI PROMPTING + HUMAN AUDIT",
+      "narration": "Today, AI writes this query in three seconds. However, AI frequently defaults to ROW_NUMBER or forgets PARTITION BY, giving you the company-wide second highest salary instead of per department. Always audit the partition logic.",
+      "visual_type": "text_card",
+      "body": "AI Hallucination Checklist:\n1. Did AI use ROW_NUMBER() instead of DENSE_RANK() on ties?\n2. Did AI include PARTITION BY department?\n3. How does the query treat NULL salaries (NULLS LAST)?"
+    },
+    {
+      "id": "05_future",
+      "title": "FUTURE: AGENTIC PIPELINES & GOVERNANCE",
+      "narration": "In the future, autonomous agents will query warehouses directly. Your career value is no longer memorizing syntax—it is defining business rules so automated agents never miscalculate payouts.",
+      "visual_type": "text_card",
+      "body": "• Junior Role (Fading): Writing basic SELECT statements\n• Future Role (High Pay): Auditing AI logic & governing KPIs\n• Rule: Never trust an unverified AI query in production"
+    },
+    {
+      "id": "06_interview",
+      "title": "INTERVIEW KILLER QUESTION",
+      "narration": "In a senior interview, if asked how to find the second highest salary in every department when ties exist, never say LIMIT and OFFSET. Always use DENSE_RANK inside a Common Table Expression, and filter where dense rank equals two.",
+      "visual_type": "run_sql",
+      "sql_query": "WITH RankedSalaries AS (\n  SELECT emp_name, department, salary,\n    DENSE_RANK() OVER(PARTITION BY department ORDER BY salary DESC) AS dr\n  FROM employees\n)\nSELECT emp_name, department, salary FROM RankedSalaries WHERE dr = 2;"
+    }
+  ]
+}
