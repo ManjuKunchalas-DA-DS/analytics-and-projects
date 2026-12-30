@@ -164,6 +164,7 @@ def build_scene_html(scene, ep_num, topic, width, height):
         "</script></body></html>",
     ]
     return "\n".join(html_lines)
+
 def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short=False):
     clips = []
     scenes = [s for s in plan["scenes"] if not filter_short or s.get("short_include", True)]
@@ -194,17 +195,16 @@ def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short
             page.goto(f"file://{html_path}")
             page.wait_for_timeout(int(duration * 1000))
             raw_vid_path = page.video.path()
-page.close()
+            page.close()
 
-clean_vid_path = os.path.join(build_dir, f"{sid}_clean.mp4")
-subprocess.run(
-    ["ffmpeg", "-y", "-i", raw_vid_path, "-t", str(duration), "-c:v", "libx264", "-pix_fmt", "yuv420p", clean_vid_path],
-    check=True,
-)
+            clean_vid_path = os.path.join(build_dir, f"{sid}_clean.mp4")
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", raw_vid_path, "-t", str(duration), "-c:v", "libx264", "-pix_fmt", "yuv420p", clean_vid_path],
+                check=True,
+            )
 
-vid_clip = VideoFileClip(clean_vid_path).set_audio(audio_clip)
-clips.append(vid_clip)
-
+            vid_clip = VideoFileClip(clean_vid_path).set_audio(audio_clip)
+            clips.append(vid_clip)
 
         context.close()
         browser.close()
@@ -213,7 +213,6 @@ clips.append(vid_clip)
     out_mp4 = os.path.join(build_dir, f"Episode_{plan['episode_number']}_{suffix}.mp4")
     final_video.write_videofile(out_mp4, fps=24, codec="libx264", audio_codec="aac", preset="fast", threads=4)
     print(f"Rendered {out_mp4}", flush=True)
-
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -226,10 +225,8 @@ def main():
     print("Loading Piper Neural English Voice...", flush=True)
     pipeline = ensure_piper_voice(build_dir)
 
-
     render_format(plan, pipeline, build_dir, 1280, 720, "Full_16x9", filter_short=False)
     render_format(plan, pipeline, build_dir, 720, 1280, "Short_9x16", filter_short=True)
-
 
 if __name__ == "__main__":
     main()
