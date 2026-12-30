@@ -151,7 +151,7 @@ def build_scene_html(scene, ep_num, topic, width, height):
         "showChunk(); setInterval(showChunk, 2300);",
         "</script></body></html>",
     ]
-return "\n".join(html_lines)
+    return "\n".join(html_lines)
 def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short=False):
     clips = []
     scenes = [s for s in plan["scenes"] if not filter_short or s.get("short_include", True)]
