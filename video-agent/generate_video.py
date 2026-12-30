@@ -1,12 +1,17 @@
 import json
 import os
 import subprocess
+import sys
 from playwright.sync_api import sync_playwright
 from moviepy.editor import VideoFileClip, AudioFileClip, concatenate_videoclips
 
 VOICE_NAME = "en_US-lessac-medium"
 
 def ensure_piper_voice(build_dir):
+    subprocess.run(
+        [sys.executable, "-m", "piper.download_voices", "--data-dir", build_dir, VOICE_NAME],
+        check=True,
+    )
     return build_dir
 
 def generate_neural_audio(voice_dir, text, out_wav):
@@ -15,15 +20,11 @@ def generate_neural_audio(voice_dir, text, out_wav):
             "piper",
             "--model", VOICE_NAME,
             "--data-dir", voice_dir,
-            "--download-dir", voice_dir,
             "--output_file", out_wav,
         ],
         input=text.encode("utf-8"),
         check=True,
     )
-
-
-
 
 def build_scene_html(scene, ep_num, topic, width, height):
     is_short = height > width
