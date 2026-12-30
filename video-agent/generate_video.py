@@ -160,80 +160,97 @@ def build_scene_html(scene, ep_num, topic, width, height, duration_sec=6.0):
         "<script>",
         f"const TOTAL_MS = {total_ms};",
         f"const words = {captions_json};",
-"const capEl = document.getElementById('caption');",
-"const chunks = []; for (let i = 0; i < words.length; i += 7) chunks.push(words.slice(i, i + 7).join(' '));",
-"let idx = 0; capEl.textContent = chunks[0] || '';",
-"const stepMs = Math.max(1500, Math.floor((TOTAL_MS - 400) / Math.max(1, chunks.length)));",
-"setInterval(() => { if (idx + 1 < chunks.length) { idx++; capEl.textContent = chunks[idx]; } }, stepMs);",
-"",
-]
-return "\n".join(html_lines)
+        "const capEl = document.getElementById('caption');",
+        "const chunks = []; for (let i = 0; i < words.length; i += 7) chunks.push(words.slice(i, i + 7).join(' '));",
+        "let idx = 0; capEl.textContent = chunks[0] || '';",
+        "const stepMs = Math.max(1500, Math.floor((TOTAL_MS - 400) / Math.max(1, chunks.length)));",
+        "setInterval(() => { if (idx + 1 < chunks.length) { idx++; capEl.textContent = chunks[idx]; } }, stepMs);",
+        "<" + "/script></body></html>",
+    ]
+    return "\n".join(html_lines)
+
 def render_format(plan, pipeline, build_dir, width, height, suffix, filter_short=False):
-scene_mp4s = []
-scenes = [s for s in plan["scenes"] if not filter_short or s.get("short_include", True)]
-with sync_playwright() as p:
-browser = p.chromium.launch()
-context = browser.new_context(
-viewport={"width": width, "height": height},
-record_video_dir=build_dir,
-record_video_size={"width": width, "height": height},
-)
-for scene in scenes:
-sid = f"{scene['id']}_{suffix}"
-wav_path = os.path.join(build_dir, f"{sid}.wav")
-padded_wav = os.path.join(build_dir, f"{sid}_pad.wav")
-html_path = os.path.join(build_dir, f"{sid}.html")
-scene_mp4 = os.path.join(build_dir, f"{sid}_final.mp4")
-generate_neural_audio(pipeline, scene["narration"], wav_path)
-subprocess.run(
-["ffmpeg", "-y", "-i", wav_path, "-af", "apad=pad_dur=0.45", padded_wav],
-check=True,
-)
-audio_clip = AudioFileClip(padded_wav)
-duration = audio_clip.duration
-audio_clip.close()
-html_content = build_scene_html(scene, plan["episode_number"], plan["topic"], width, height, duration)
-with open(html_path, "w", encoding="utf-8") as f:
-f.write(html_content)
-page = context.new_page()
-page.goto(f"file://{html_path}")
-page.wait_for_timeout(int((duration + 0.3) * 1000))
-raw_vid_path = page.video.path()
-page.close()
-subprocess.run(
-[
-"ffmpeg", "-y",
-"-i", raw_vid_path,
-"-i", padded_wav,
-"-t", f"{duration:.3f}",
-"-c:v", "libx264", "-r", "24", "-pix_fmt", "yuv420p",
-"-c:a", "aac", "-ar", "24000", "-ac", "1",
-"-shortest", scene_mp4,
-],
-check=True,
-)
-scene_mp4s.append(scene_mp4)
-context.close()
-browser.close()
-list_txt = os.path.join(build_dir, f"concat_{suffix}.txt")
-with open(list_txt, "w", encoding="utf-8") as f:
-for mp4 in scene_mp4s:
-f.write(f"file '{mp4}'\n")
-out_mp4 = os.path.join(build_dir, f"Episode_{plan['episode_number']}_{suffix}.mp4")
-subprocess.run(
-["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", out_mp4],
-check=True,
-)
-print(f"Rendered clean non-overlapping video: {out_mp4}", flush=True)
+    scene_mp4s = []
+    scenes = [s for s in plan["scenes"] if not filter_short or s.get("short_include", True)]
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context(
+            viewport={"width": width, "height": height},
+            record_video_dir=build_dir,
+            record_video_size={"width": width, "height": height},
+        )
+
+        for scene in scenes:
+            sid = f"{scene['id']}_{suffix}"
+            wav_path = os.path.join(build_dir, f"{sid}.wav")
+            padded_wav = os.path.join(build_dir, f"{sid}_pad.wav")
+            html_path = os.path.join(build_dir, f"{sid}.html")
+            scene_mp4 = os.path.join(build_dir, f"{sid}_final.mp4")
+
+            generate_neural_audio(pipeline, scene["narration"], wav_path)
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", wav_path, "-af", "apad=pad_dur=0.45", padded_wav],
+                check=True,
+            )
+
+            audio_clip = AudioFileClip(padded_wav)
+            duration = audio_clip.duration
+            audio_clip.close()
+
+            html_content = build_scene_html(scene, plan["episode_number"], plan["topic"], width, height, duration)
+            with open(html_path, "w", encoding="utf-8") as f:
+                f.write(html_content)
+
+            page = context.new_page()
+            page.goto(f"file://{html_path}")
+            page.wait_for_timeout(int((duration + 0.3) * 1000))
+            raw_vid_path = page.video.path()
+            page.close()
+
+            subprocess.run(
+                [
+                    "ffmpeg", "-y",
+                    "-i", raw_vid_path,
+                    "-i", padded_wav,
+                    "-t", f"{duration:.3f}",
+                    "-c:v", "libx264", "-r", "24", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-ar", "24000", "-ac", "1",
+                    "-shortest", scene_mp4,
+                ],
+                check=True,
+            )
+            scene_mp4s.append(scene_mp4)
+
+        context.close()
+        browser.close()
+
+    list_txt = os.path.join(build_dir, f"concat_{suffix}.txt")
+    with open(list_txt, "w", encoding="utf-8") as f:
+        for mp4 in scene_mp4s:
+            f.write(f"file '{mp4}'\n")
+
+    out_mp4 = os.path.join(build_dir, f"Episode_{plan['episode_number']}_{suffix}.mp4")
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_txt, "-c", "copy", out_mp4],
+        check=True,
+    )
+    print(f"Rendered clean non-overlapping video: {out_mp4}", flush=True)
+
 def main():
-base_dir = os.path.dirname(os.path.abspath(file))
-build_dir = os.path.join(base_dir, "build")
-os.makedirs(build_dir, exist_ok=True)
-with open(os.path.join(base_dir, "episode_plan.json"), "r", encoding="utf-8") as f:
-plan = json.load(f)
-print("Loading Piper Neural English Voice...", flush=True)
-pipeline = ensure_piper_voice(build_dir)
-render_format(plan, pipeline, build_dir, 1280, 720, "Full_16x9", filter_short=False)
-render_format(plan, pipeline, build_dir, 720, 1280, "Short_9x16", filter_short=True)
-if name == "main":
-main()
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    build_dir = os.path.join(base_dir, "build")
+    os.makedirs(build_dir, exist_ok=True)
+
+    with open(os.path.join(base_dir, "episode_plan.json"), "r", encoding="utf-8") as f:
+        plan = json.load(f)
+
+    print("Loading Piper Neural English Voice...", flush=True)
+    pipeline = ensure_piper_voice(build_dir)
+
+    render_format(plan, pipeline, build_dir, 1280, 720, "Full_16x9", filter_short=False)
+    render_format(plan, pipeline, build_dir, 720, 1280, "Short_9x16", filter_short=True)
+
+if __name__ == "__main__":
+    main()
+
